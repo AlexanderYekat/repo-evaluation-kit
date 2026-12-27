@@ -3,12 +3,15 @@
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -20,6 +23,16 @@ SHA = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 EXCLUDED = {"1c-migration-audit", "evaluations", "cache", "_sources", ".git", ".tmp", "__pycache__", "node_modules", ".venv"}
 WORKSPACE_DOCS = ((".gitignore", "workspace.gitignore"), ("README.md", "WORKSPACE.md"), ("AGENTS.md", "WORKSPACE-AGENTS.md"))
 PROTECTED_WORKSPACE_NAMES = {"repo-evaluation-kit"}
+SKILL_DIR = ".agents/skills/repo-evaluation"
+INSTALLED = f"{SKILL_DIR}/.installed.json"
+SKILL_FILES = (
+    "SKILL.md", "scripts/kit.py", "references/formats.md", "references/methodology.md",
+    "references/continuation.md", "assets/request.schema.json", "assets/request.minimal.json",
+    "assets/INVENTORY.json", "assets/EVIDENCE.json", "assets/legacy-files.json",
+    *(f"assets/{name}" for name in (*DOCUMENTS, "REPOSITORY.md")),
+    *(f"assets/{asset}" for _, asset in WORKSPACE_DOCS),
+)
+PROMPTS = ("prompts/START-AUDIT.md", "prompts/CONTINUE-AUDIT.md", "prompts/REASSESS-GOAL.md")
 
 
 class Invalid(ValueError):
@@ -209,15 +222,19 @@ def default_projects_dir():
     return Path.home() / "MyProjects"
 
 
-def workspace_destination(args):
+def workspace_destination(args, *, updating=False):
     require(not (args.output and args.name), "project name cannot be combined with --output")
     require(not (args.output and args.parent), "--parent cannot be combined with --output")
     if args.output:
-        return Path(args.output).resolve()
-    require(args.name, "project name required")
-    name = safe_id(args.name, "project")
-    parent = Path(args.parent).resolve() if args.parent else default_projects_dir().resolve()
-    return (parent / name).resolve()
+        target = Path(args.output)
+    else:
+        require(args.name, "project name required")
+        name = safe_id(args.name, "project")
+        parent = Path(args.parent) if args.parent else default_projects_dir()
+        target = parent / name
+    if updating:
+        reject_link(target, target.lstat())
+    return target.resolve()
 
 
 def new_workspace(args):
@@ -249,7 +266,7 @@ def new_workspace(args):
         require((ASSETS / asset).is_file(), f"missing workspace template: {asset}")
     git = require_git()
     destination.mkdir(parents=True, exist_ok=False)
-    shutil.copytree(SKILL, destination / ".agents" / "skills" / "repo-evaluation", ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"))
+    shutil.copytree(SKILL, destination / SKILL_DIR, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git", ".installed.json"))
     root = layout_root()
     if root is not None:
         if (root / "prompts").is_dir():
@@ -261,8 +278,150 @@ def new_workspace(args):
     write_workspace_identity(destination)
     (destination / "evaluations").mkdir()
     (destination / "evaluations" / ".gitkeep").write_text("", encoding="utf-8")
+    files = package_files(destination)
+    save_json(destination / INSTALLED, fingerprints(files))
     git_init(destination, git)
     print(f"Created {destination}\nOpen this folder and write the goal and repository links in chat.")
+
+
+def package_files(root):
+    # Only shipped paths. Never derive write targets from project files or a backup.
+    names = [f"{SKILL_DIR}/{name}" for name in SKILL_FILES]
+    if (root / "prompts").is_dir():
+        names.extend(PROMPTS)
+    return {name: read_managed(root, name, required=True) for name in names}
+
+
+def reject_link(path, info):
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    require(not stat.S_ISLNK(info.st_mode) and not reparse, f"link or junction: {path}")
+
+
+def read_managed(root, name, required=False):
+    path = root
+    for part in Path(name).parts:
+        path /= part
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            require(not required, f"missing file: {path}")
+            return None
+        reject_link(path, info)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, f"expected a regular unlinked file: {path}")
+    return path.read_bytes().decode("utf-8")
+
+
+def fingerprints(files):
+    # Git checkouts can differ in line endings. Keep original bytes for undo.
+    return {name: hashlib.sha256(text.replace("\r\n", "\n").encode()).hexdigest()
+            if text is not None else None for name, text in files.items()}
+
+
+def update_plan(current, release):
+    actual = fingerprints(current)
+    desired = fingerprints(release)
+    manifest = current[INSTALLED]
+    if manifest is None:
+        # Only the first migration needs the pre-manifest versions.
+        legacy = read_json(ASSETS / "legacy-files.json")
+        conflicts = [name for name in release if actual[name] != desired[name]
+                     and actual[name] not in legacy.get(name, [None])]
+    else:
+        baseline = json.loads(manifest)
+        require(isinstance(baseline, dict) and f"{SKILL_DIR}/SKILL.md" in baseline
+                and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in baseline.values()),
+                f"invalid manifest: {INSTALLED}")
+        conflicts = [name for name in release if actual[name] not in (baseline.get(name), desired[name])]
+    require(not conflicts, "local edits or unknown version, no files changed:\n  " + "\n  ".join(conflicts))
+    result = {name: current[name] if actual[name] == desired[name] else data for name, data in release.items()}
+    result[INSTALLED] = manifest if manifest is not None and baseline == desired else json.dumps(desired, indent=2) + "\n"
+    return result
+
+
+def replace_file(path, text):
+    if text is None:  # Only undo removes files introduced by the update.
+        path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(text.encode("utf-8"))
+        if path.exists():
+            shutil.copymode(path, temp)
+        os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+
+
+def apply_plan(project, current, result, changes, backup):
+    written = []
+    try:
+        for name in changes:
+            require(read_managed(project, name) == current[name], f"changed during update: {name}")
+            replace_file(project / name, result[name])
+            written.append(name)
+        for name in result:
+            require(read_managed(project, name) == result[name], f"verification failed: {name}")
+        if backup is not None:
+            record = {"before": {name: current[name] for name in changes}, "after": fingerprints(result)}
+            replace_file(backup, json.dumps(record, ensure_ascii=False))
+    except Exception:
+        for name in reversed(written):
+            if read_managed(project, name) == result[name]:
+                replace_file(project / name, current[name])
+        raise
+
+
+def update_workspace(args):
+    root = layout_root()
+    require(root and (root / "update-project.cmd").is_file() and (root / "prompts").is_dir(),
+            "run update-project from the full kit")
+    if args.name and Path(args.name).is_absolute():
+        require(not args.output, "project path cannot be combined with --output")
+        args.name, args.output = None, args.name
+    project = workspace_destination(args, updating=True)
+    require(project.is_dir() and project != root and not project.is_relative_to(SKILL),
+            "select an existing project outside the source skill, not the kit itself")
+    require((project / "evaluations").is_dir() or (project / "workspace.json").is_file(),
+            "expected a research project with evaluations/ or workspace.json")
+    git = subprocess.run([require_git(), "rev-parse", "--show-toplevel"], cwd=project, capture_output=True)
+    require(git.returncode == 0 and Path(git.stdout.decode("utf-8").strip()).resolve() == project,
+            "select the root of the project's own Git working tree")
+    print(f"Project: {project}")
+    release = package_files(root)
+    current = {name: read_managed(project, name) for name in [*release, INSTALLED]}
+    require(current[f"{SKILL_DIR}/SKILL.md"] is not None, "missing installed repo-evaluation skill")
+    key = hashlib.sha256(os.path.normcase(str(project)).encode()).hexdigest()
+    backup_name = f".updates/{key}.json"
+    if args.undo:
+        raw = read_managed(root, backup_name)
+        require(raw is not None, "no previous update for this project in this kit")
+        record = json.loads(raw)
+        require(record["after"] == fingerprints(current), "project files changed since update, cannot undo")
+        before = record["before"]
+        require(isinstance(before, dict) and before.keys() <= current.keys()
+                and all(item is None or isinstance(item, str) for item in before.values()),
+                "invalid update backup")
+        result = current | before
+    else:
+        result = update_plan(current, release)
+    changes = [name for name in current if current[name] != result[name]]
+    if not changes:
+        print("Already up to date. Nothing changed.")
+        return
+    for name in changes:
+        action = "ADD" if current[name] is None else "REMOVE" if result[name] is None else "UPDATE"
+        print(f"{action} {name}")
+    if not args.apply:
+        print("Preview only. Repeat with --apply to write changes.")
+        return
+    if not args.undo:
+        read_managed(root, backup_name)  # Reject redirected backup paths before any write.
+    apply_plan(project, current, result, changes, None if args.undo else root / backup_name)
+    print(f"Verified {len(changes)} changed files.")
+    if not args.undo:
+        print("To reverse this update, repeat with --undo --apply.")
 
 
 def fields(record, required, label):
@@ -486,7 +645,7 @@ def check_run(path):
 def check_kit(path):
     root = Path(path).resolve()
     skill = root if (root / "SKILL.md").is_file() else root / ".agents" / "skills" / "repo-evaluation"
-    for name in ["SKILL.md", "references/formats.md", "scripts/kit.py", "assets/request.schema.json", "assets/request.minimal.json", "assets/INVENTORY.json", "assets/EVIDENCE.json", *(f"assets/{name}" for name in [*DOCUMENTS, "REPOSITORY.md"]), "assets/workspace.gitignore", "assets/WORKSPACE.md", "assets/WORKSPACE-AGENTS.md"]:
+    for name in SKILL_FILES:
         require((skill / name).is_file(), f"missing skill file: {name}")
     content = (skill / "SKILL.md").read_text(encoding="utf-8-sig")
     require(content.startswith("---\n") and re.search(r"(?m)^name:\s*repo-evaluation\s*$", content) and re.search(r"(?m)^description:\s*\S", content), "SKILL.md needs YAML name/description")
@@ -510,9 +669,15 @@ def main(argv=None):
     initialize_parser.add_argument("--project")
     initialize_parser.add_argument("--run")
     workspace_parser = commands.add_parser("new-project", aliases=["new-workspace"])
-    workspace_parser.add_argument("name", nargs="?", help="project folder name under the projects directory")
-    workspace_parser.add_argument("--output", help="full path; do not combine with a project name")
-    workspace_parser.add_argument("--parent", help="parent directory; default C:\\MyProjects on Windows")
+    update = commands.add_parser("update-project", allow_abbrev=False)
+    for command in (workspace_parser, update):
+        command.add_argument("name", nargs="?", help="project folder name under the projects directory")
+        command.add_argument("--output", help="full path; do not combine with a project name")
+        command.add_argument("--parent", help="parent directory; default C:\\MyProjects on Windows")
+    mode = update.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="write the checked changes")
+    mode.add_argument("--dry-run", action="store_true", help="preview changes (default)")
+    update.add_argument("--undo", action="store_true", help="reverse the last update from this kit")
     workspace_parser.add_argument("--adopt", action="store_true")
     workspace_parser.add_argument("--reset-git", action="store_true")
     workspace_parser.add_argument("--force", action="store_true")
@@ -527,6 +692,8 @@ def main(argv=None):
             check_run(args.path)
         elif args.command in {"new-project", "new-workspace"}:
             new_workspace(args)
+        elif args.command == "update-project":
+            update_workspace(args)
         else:
             check_kit(args.path)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as error:

@@ -401,6 +401,10 @@ class KitTests(unittest.TestCase):
         repeated = launch()
         self.assertIn("already exists", repeated.stderr)
         self.assertEqual(repeated.returncode, 1, repeated.stdout + repeated.stderr)
+        update = subprocess.run([str(ROOT / "update-project.cmd"), "notes-search", "--apply"],
+                                cwd=self.root, env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(update.returncode, 0, update.stdout + update.stderr)
+        self.assertIn("Already up to date", update.stdout)
 
     def test_default_projects_dir_uses_env_or_myprojects(self):
         previous = os.environ.pop("REPO_EVALUATION_PROJECTS_DIR", None)
@@ -489,6 +493,147 @@ class KitTests(unittest.TestCase):
         empty = subprocess.run(["git", "rev-parse", "HEAD"], cwd=named, text=True, encoding="utf-8",
                                errors="replace", capture_output=True, check=False)
         self.assertNotEqual(empty.returncode, 0)
+
+    def update_fixture(self):
+        source = self.root / "kit"
+        skill = source / kit.SKILL_DIR
+        shutil.copytree(kit.SKILL, skill, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "prompts", source / "prompts")
+        (source / "update-project.cmd").touch()
+        for key, value in (("SKILL", skill), ("ASSETS", skill / "assets")):
+            override = patch.object(kit, key, value)
+            override.start()
+            self.addCleanup(override.stop)
+        project = self.root / "My Projects" / "notes"
+        code, output = self.invoke("new-project", "notes", "--parent", project.parent)
+        self.assertEqual(code, 0, output)
+        return source, project
+
+    def test_update_by_name_preview_apply_second_release_and_undo(self):
+        source, project = self.update_fixture()
+        args = ("update-project", "notes", "--parent", project.parent)
+        protected = ["README.md", "AGENTS.md", ".gitignore", "request.json", "request.example.json",
+                     "workspace.json", "evaluations/main/STATE.md", "evaluations/main/history/goal-v1/REPORT.md",
+                     "evaluations/main/reports/r01.md", "prompts/extra.md", ".agents/skills/local/SKILL.md"]
+        for name in protected:
+            (project / name).parent.mkdir(exist_ok=True, parents=True)
+            (project / name).write_bytes(b"local content")
+        self.git(project, "add", "AGENTS.md")
+        protected.extend([".git/HEAD", ".git/config", ".git/index"])
+        originals = {name: (project / name).read_bytes() for name in protected}
+        prompt = Path("prompts/START-AUDIT.md")
+        card = Path(kit.SKILL_DIR) / "assets/REPOSITORY.md"
+        initial = (project / kit.INSTALLED).read_bytes()
+        code, output = self.invoke(*args, "--apply")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Already up to date", output)
+        for name in (card, prompt):
+            (source / name).write_bytes(b"next release\n")
+        code, output = self.invoke(*args)
+        self.assertEqual(code, 0, output)
+        self.assertIn("Preview only", output)
+        self.assertIn(prompt.as_posix(), output)
+        self.assertNotEqual((project / card).read_bytes(), b"next release\n")
+        self.assertEqual((project / kit.INSTALLED).read_bytes(), initial)
+        self.assertFalse((source / ".updates").exists())
+        with patch.object(kit, "default_projects_dir", return_value=project.parent):
+            code, output = self.invoke("update-project", "notes", "--apply")
+        self.assertEqual(code, 0, output)
+        for name in (card, prompt):
+            self.assertEqual((project / name).read_bytes(), b"next release\n")
+        previous = (project / kit.INSTALLED).read_bytes()
+        (source / prompt).write_bytes(b"second release\n")
+        code, output = self.invoke("update-project", project, "--apply")
+        self.assertEqual(code, 0, output)
+        self.assertEqual((project / prompt).read_bytes(), b"second release\n")
+        self.assertIn("Already up to date", self.invoke(*args, "--apply")[1])
+        self.assertEqual(self.invoke(*args, "--undo")[0], 0)
+        self.assertEqual((project / prompt).read_bytes(), b"second release\n")
+        self.assertEqual(self.invoke(*args, "--undo", "--apply")[0], 0)
+        self.assertEqual((project / prompt).read_bytes(), b"next release\n")
+        self.assertEqual((project / kit.INSTALLED).read_bytes(), previous)
+        self.assertEqual({name: (project / name).read_bytes() for name in protected}, originals)
+
+    def test_update_legacy_project_adds_missing_templates_and_undo_restores_layout(self):
+        source, project = self.update_fixture()
+        paths = [kit.INSTALLED, f"{kit.SKILL_DIR}/assets/legacy-files.json",
+                 f"{kit.SKILL_DIR}/assets/WORKSPACE.md"]
+        for name in ["workspace.json", *paths]:
+            (project / name).unlink()
+        args = ("update-project", "--output", project, "--apply")
+        prompt = project / "prompts/START-AUDIT.md"
+        original = prompt.read_bytes()
+        prompt.write_bytes(b"local edit")
+        self.assertEqual(self.invoke(*args)[0], 1)
+        self.assertFalse((project / kit.INSTALLED).exists())
+        prompt.write_bytes(original)
+        code, output = self.invoke(*args)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(all((project / name).is_file() for name in paths))
+        self.assertFalse((project / "workspace.json").exists())
+        self.assertEqual(self.invoke(*args, "--undo")[0], 0)
+        self.assertTrue(all(not (project / name).exists() for name in paths))
+
+    def test_update_refuses_conflicts_including_deleted_files_and_undo_after_edits(self):
+        source, project = self.update_fixture()
+        args = ("update-project", project, "--apply")
+        prompt = project / "prompts/START-AUDIT.md"
+        original = prompt.read_bytes()
+        card = Path(kit.SKILL_DIR) / "assets/REPOSITORY.md"
+        (source / card).write_bytes(b"updated card")
+        prompt.unlink()
+        self.assertEqual(self.invoke(*args)[0], 1)
+        prompt.write_bytes(b"local")
+        code, output = self.invoke(*args)
+        self.assertEqual(code, 1, output)
+        self.assertIn("prompts/START-AUDIT.md", output)
+        self.assertNotEqual((project / card).read_bytes(), b"updated card")
+        self.assertFalse((source / ".updates").exists())
+        prompt.write_bytes(original)
+        self.assertEqual(self.invoke(*args)[0], 0)
+        prompt.write_bytes(b"new local change")
+        self.assertEqual(self.invoke(*args, "--undo")[0], 1)
+        self.assertEqual(prompt.read_bytes(), b"new local change")
+        self.assertEqual((project / card).read_bytes(), b"updated card")
+
+    def test_update_refuses_wrong_target(self):
+        source, project = self.update_fixture()
+        for target in [source, self.root, self.root / "missing"]:
+            self.assertEqual(self.invoke("update-project", target, "--apply")[0], 1)
+        self.assertEqual(self.invoke("update-project", "../notes", "--parent", project.parent)[0], 1)
+        self.assertFalse((self.root / "missing").exists())
+
+    def test_update_refuses_hard_link_to_research(self):
+        source, project = self.update_fixture()
+        prompt = project / "prompts/START-AUDIT.md"
+        saved = project / "evaluations/result.md"
+        try:
+            os.link(prompt, saved)
+        except PermissionError:
+            self.skipTest("The test environment forbids creating hard links")
+        (source / "prompts/START-AUDIT.md").write_bytes(b"changed")
+        code, output = self.invoke("update-project", project, "--apply")
+        self.assertEqual(code, 1, output)
+        self.assertIn("unlinked", output)
+        self.assertNotEqual(saved.read_bytes(), b"changed")
+
+    def test_update_rolls_back_on_write_failure(self):
+        source, project = self.update_fixture()
+        original = kit.package_files(project)
+        for name in kit.PROMPTS:
+            (source / name).write_bytes(b"new prompt")
+        write = kit.replace_file
+
+        def fail_second(path, data):
+            if path == project / kit.PROMPTS[1]:
+                raise OSError("simulated write failure")
+            write(path, data)
+
+        with patch.object(kit, "replace_file", side_effect=fail_second):
+            code, output = self.invoke("update-project", project, "--apply")
+        self.assertEqual(code, 1, output)
+        self.assertIn("simulated write failure", output)
+        self.assertEqual(kit.package_files(project), original)
 
     def test_history_snapshot_stays_apart_from_active_pending_candidate(self):
         inventory = self.init()

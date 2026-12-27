@@ -1,6 +1,7 @@
 # Local user materials and research results.
 /evaluations/
 /request.json
+/.updates/
 **/_sources/
 **/source-checkouts/
 **/.venv/

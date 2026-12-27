@@ -1,0 +1,90 @@
+{
+  ".agents/skills/repo-evaluation/SKILL.md": [
+    "3ea84aa94d107d9b9dc08b11b96b1cd575396ac38cd87441f8740138280379d9",
+    "7311e5c8f632f696b31c0eb1a773a4bf36e291f3d3b8aaead42794cc766164a4",
+    "ba92cd63c90bc4879a3fbbab49913c8806d219b4a9d875abceb9aae5ce1ac86d",
+    "ca67538034b46d3958bdec7026bc21d0e5a048423aa2bd2969976343932f1fc7",
+    "db175cbdc756d3b103cb4be1170ad110c3c05fb03dfb8f7f8e47763c7f5c5c2b"
+  ],
+  ".agents/skills/repo-evaluation/assets/BRIEF.md": [
+    "f41f2f503eb92e4844cff65ad2a7831245b07e8e1ebd0750607b012fd0216cfc"
+  ],
+  ".agents/skills/repo-evaluation/assets/CAPABILITY-MAP.md": [
+    "237d5a77ff67bc8c454a998c2498c6d0413361a9f303898aade8c24a3f170d8f"
+  ],
+  ".agents/skills/repo-evaluation/assets/EVIDENCE.json": [
+    "84b3c027fb7f73302e3ac9e29996760e95803b9b1e9a8c26bd5464971e00cbc9"
+  ],
+  ".agents/skills/repo-evaluation/assets/INVENTORY.json": [
+    "a9bc6b1171dbb3457428ca5c1658275c2799ef18852bde6f9ca810ac522cf781"
+  ],
+  ".agents/skills/repo-evaluation/assets/REPORT.md": [
+    "33ec5173abbc08d917bd673d3e8bdd695c576098be73a1abb47254eb74fd6d91"
+  ],
+  ".agents/skills/repo-evaluation/assets/REPOSITORY.md": [
+    "d643e398bc1169d0a0d9edc039d1980455fd87366d30993f9d64254dfe6dfcec"
+  ],
+  ".agents/skills/repo-evaluation/assets/STATE.md": [
+    "7504f46587ec30bce57357588bb8dd99f44a836202d5a30fe742f4300e1b0b30",
+    "8ed6a76f48c741c350bda23dab75054d986ecd3cb74bb84f3f95211cc7419202",
+    "9a3f6fed03117fdf8b344883fa303380846b4114fdfef29acfc066ef90420b68",
+    "cc65f1a606f6ed976cf79bcc2ef4438b43188b39d4983f3b16a11d43246efc93"
+  ],
+  ".agents/skills/repo-evaluation/assets/VALIDATION.md": [
+    "47bc03b4f09e475a42440954ce4f75bda51bfdcb4e5074d3317c6a41663a293a"
+  ],
+  ".agents/skills/repo-evaluation/assets/WORKSPACE-AGENTS.md": [
+    "0856ad9d413176bc639de0684d7a98c7e9f8d7c1dce206d4047612fab9fa05ce",
+    null
+  ],
+  ".agents/skills/repo-evaluation/assets/WORKSPACE.md": [
+    "2f5005751e8cf36bed805262925cbc246654745ee7626e9e1ad428c00421a292",
+    "9ddb1f36f54d8292ec6e9f0974451552b2fbf0e849428ebf43e309c4db6dae06",
+    null
+  ],
+  ".agents/skills/repo-evaluation/assets/request.minimal.json": [
+    "1f71c840f2a3a24f7297c51f9ff1727344f2a69585988b475de158486b9380b5"
+  ],
+  ".agents/skills/repo-evaluation/assets/request.schema.json": [
+    "e5e5034436e1861120c1b19f1cee81e30ba21380da6df66fba7fdc6c5166b1ad"
+  ],
+  ".agents/skills/repo-evaluation/assets/workspace.gitignore": [
+    "c6ebe96d3f0a9f5cd2af3a9aa2205dabc0a2376be2f73124edb94694045e3df6",
+    null
+  ],
+  ".agents/skills/repo-evaluation/references/continuation.md": [
+    "045f185993a4441c6012e1c71660de5a710d83a4517bb7084488bc8fb0745752",
+    "609549158724f9e6803037fef9d8d69669dfbaae3baa065c3b6d3f9615e0e1af",
+    "97dd8c74af710d27d7848c67430f22abb8a5262807ac3453d2ef1ae145c16414",
+    "f18f194dffc76af9f5ab6378c6fda151e25197e9f96701651f5528932780cfb0"
+  ],
+  ".agents/skills/repo-evaluation/references/formats.md": [
+    "4655b168f292652a6a6e18f39ac1d55893b7e4d176bb544805c95762c011d6fa",
+    "5eb879741950addc2f40d2ae9c48bfb947e26d9169118fd2e8dd2598a66ee08d",
+    "bcd9b588a643c7c8c525e0707f5dffe5f4adf4b96455b9a3724e359f19de699a",
+    "c1694ceccf7b92862a191faea29a3220c2144c9db0bfaed2869e7a2d75b34a3e",
+    "d99ea00edc62143693267bfaf695488dd25ee4377963d5a90e295405061e8c93"
+  ],
+  ".agents/skills/repo-evaluation/references/methodology.md": [
+    "0ea7ef1d42a4ee86a0434c4c71949f8376c402192349af9e40a1b746d32014ee",
+    "1fe2b91cd7856bc44cecbd9e004504144afa313767d9a18163d974c3f00681f3",
+    "3e046775a7ae4e53efc84c8693482ee68b15123e55f741ba4162a6e92b515fd9",
+    "f6c470f0a5feace80f20644a7f2828f9e1df4226defa2abf09ef976790130270"
+  ],
+  ".agents/skills/repo-evaluation/scripts/kit.py": [
+    "233bdfa06bc45a676e18f5c4f9441680534be1f5abda9818bb702381b4fc7628",
+    "9a07ec193924838e627dd4760e8269b2a24deb6d3aff9c6ae4529794aff3c0cd",
+    "f00a50a4e89dfcff9302c9fab252df845b69c0f081373a1525dd7c0e412f43c4"
+  ],
+  "prompts/CONTINUE-AUDIT.md": [
+    "8da85976d55f9668751d402be224099027df0d9761ebc61b1c8decc4fcab7fcb",
+    "dc1648a3069a079687b8238a85a78378a8380b50b0d9165d073cb36cb407cd20"
+  ],
+  "prompts/REASSESS-GOAL.md": [
+    "99bc06ab1e9d027b8f6c1ee23bb0f5cb2cccd87bbb7ea78cd3631f24948dffe4",
+    "fab98c0c3cf771debd83cd2ebb3aa596c1f066dac29d6a77d899385f2aef2ad7"
+  ],
+  "prompts/START-AUDIT.md": [
+    "db5c33c48fd2c5e90a112d568b8cb6691bf7bd8d22429adf249289fc0fb2d597"
+  ]
+}

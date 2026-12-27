@@ -70,6 +70,13 @@ CONTINUE-AUDIT: каталог evaluations/main.
 Выполни статический обзор и сохрани результат в evaluations/main.
 ```
 
+## Как обновить навык и промпты
+
+Откройте папку актуального `repo-evaluation-kit` и выполните
+`.\update-project.cmd notes-search --apply`, заменив `notes-search` именем
+этого проекта или полным путём в кавычках. Для предварительного просмотра
+уберите `--apply`. Результаты в `evaluations/` сохраняются.
+
 ## Методика
 
 [Skill](.agents/skills/repo-evaluation/SKILL.md) ·
