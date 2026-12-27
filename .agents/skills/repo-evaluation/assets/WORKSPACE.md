@@ -27,6 +27,15 @@
 В цели можно указать ограничения: язык, ОС, работу без интернета, нежелательные
 зависимости. Если их нет, достаточно желаемого результата и ссылок.
 
+## Как продолжить в новом чате
+
+Если исследование уже начато, откройте этот же проект и отправьте сообщение.
+
+```text
+Используй repo-evaluation. Начни с evaluations/main/STATE.md.
+Кратко расскажи, на чём остановились, и продолжи с первого незавершённого шага.
+```
+
 ## Как заказать глубокое исследование
 
 ```text
@@ -65,5 +74,6 @@ CONTINUE-AUDIT: каталог evaluations/main.
 
 [Skill](.agents/skills/repo-evaluation/SKILL.md) ·
 [Методика](.agents/skills/repo-evaluation/references/methodology.md) ·
-[Форматы](.agents/skills/repo-evaluation/references/formats.md) ·
-[Промпты](prompts/)
+[Форматы](.agents/skills/repo-evaluation/references/formats.md)
+
+Если проект создан из полного комплекта, готовые запросы лежат в `prompts/`.

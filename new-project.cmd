@@ -1,8 +1,8 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 set "KIT=%~dp0.agents\skills\repo-evaluation\scripts\kit.py"
 if not exist "%KIT%" (
-  echo ERROR: kit.py not found: %KIT%
+  echo ERROR: kit.py not found: "%KIT%" 1>&2
   exit /b 1
 )
 if "%~1"=="" (
@@ -11,10 +11,17 @@ if "%~1"=="" (
   echo Then open that folder and write the goal and repository links in chat.
   exit /b 1
 )
-where py >nul 2>&1
-if %ERRORLEVEL%==0 (
-  py -3 "%KIT%" new-project %*
-  exit /b %ERRORLEVEL%
+set "CHECK=import sys; sys.exit(sys.version_info < (3, 10))"
+set "RUNNER=py -3"
+%RUNNER% -c "%CHECK%" >nul 2>&1
+if not errorlevel 1 goto run
+set "RUNNER=python"
+%RUNNER% -c "%CHECK%" >nul 2>&1
+if errorlevel 1 (
+  echo ERROR: Python 3.10 or newer is required. 1>&2
+  exit /b 1
 )
-python "%KIT%" new-project %*
+
+:run
+%RUNNER% "%KIT%" new-project %*
 exit /b %ERRORLEVEL%

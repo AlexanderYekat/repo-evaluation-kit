@@ -179,9 +179,13 @@ def remove_tree(path):
     shutil.rmtree(path, onerror=handle)
 
 
-def git_init(destination):
+def require_git():
     git = shutil.which("git")
     require(git is not None, "git is required to create a workspace repository")
+    return git
+
+
+def git_init(destination, git):
     result = subprocess.run([git, "init"], cwd=destination, capture_output=True, text=True)
     require(result.returncode == 0, result.stderr.strip() or result.stdout.strip() or "git init failed")
 
@@ -213,7 +217,6 @@ def workspace_destination(args):
     require(args.name, "project name required")
     name = safe_id(args.name, "project")
     parent = Path(args.parent).resolve() if args.parent else default_projects_dir().resolve()
-    parent.mkdir(parents=True, exist_ok=True)
     return (parent / name).resolve()
 
 
@@ -223,26 +226,28 @@ def new_workspace(args):
     if args.adopt:
         require(destination.is_dir(), f"adopt target does not exist: {destination}")
         require((destination / ".agents" / "skills" / "repo-evaluation" / "SKILL.md").is_file(), "adopt target is not a kit/workspace checkout")
+        if args.reset_git:
+            require(destination.name.casefold() not in PROTECTED_WORKSPACE_NAMES or args.force,
+                    "refusing to replace git in repo-evaluation-kit without --force")
+        git_dir = destination / ".git"
+        git = require_git() if args.reset_git or not git_dir.exists() else None
         write_workspace_identity(destination)
         (destination / "evaluations").mkdir(exist_ok=True)
-        if args.reset_git:
-            require(destination.name not in PROTECTED_WORKSPACE_NAMES or args.force, "refusing to replace git in repo-evaluation-kit without --force")
-            git_dir = destination / ".git"
-            if git_dir.exists():
-                remove_tree(git_dir)
-            git_init(destination)
-            git_note = "Git: replaced with a new empty repository, no commits, no remote."
-        elif (destination / ".git").exists():
+        if git is None:
             git_note = "Git: history unchanged; pass --reset-git to replace the kit repository."
         else:
-            git_init(destination)
-            git_note = "Git: new empty repository, no commits, no remote."
+            if args.reset_git and git_dir.exists():
+                remove_tree(git_dir)
+            git_init(destination, git)
+            action = "replaced with a new" if args.reset_git else "new"
+            git_note = f"Git: {action} empty repository, no commits, no remote."
         print(f"Adopted {destination}\n{git_note}\nOpen this folder and write the goal and repository links in chat.")
         return
     require(not destination.exists(), f"output already exists: {destination}")
     require(not args.reset_git and not args.force, "--reset-git and --force apply only to --adopt")
     for _, asset in WORKSPACE_DOCS:
         require((ASSETS / asset).is_file(), f"missing workspace template: {asset}")
+    git = require_git()
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copytree(SKILL, destination / ".agents" / "skills" / "repo-evaluation", ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"))
     root = layout_root()
@@ -256,7 +261,7 @@ def new_workspace(args):
     write_workspace_identity(destination)
     (destination / "evaluations").mkdir()
     (destination / "evaluations" / ".gitkeep").write_text("", encoding="utf-8")
-    git_init(destination)
+    git_init(destination, git)
     print(f"Created {destination}\nOpen this folder and write the goal and repository links in chat.")
 
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".agents" / "skills" / "repo-evaluation" / "scripts" / "kit.py"
@@ -323,7 +324,10 @@ class KitTests(unittest.TestCase):
         relocated = self.root / "copied-skill"
         shutil.copytree(kit.SKILL, relocated, ignore=shutil.ignore_patterns("__pycache__"))
         script = relocated / "scripts" / "kit.py"
+        workspace = self.root / "standalone-project"
         for arguments in (["check-kit", str(relocated)],
+                          ["new-project", "--output", str(workspace)],
+                          ["check-kit", str(workspace)],
                           ["init", "--request", str(self.request_path), "--output", str(self.run)],
                           ["check-run", str(self.run)]):
             result = subprocess.run([sys.executable, str(script), *arguments], cwd=self.root, text=True,
@@ -379,6 +383,25 @@ class KitTests(unittest.TestCase):
         code, output = self.invoke("new-project", "../escape", "--parent", parent)
         self.assertEqual(code, 1, output)
 
+    @unittest.skipUnless(os.name == "nt", "Windows command launcher")
+    def test_cmd_creates_by_name_and_reports_existing_destination(self):
+        parent = self.root / "My Projects"
+        env = dict(os.environ, REPO_EVALUATION_PROJECTS_DIR=str(parent))
+
+        def launch():
+            return subprocess.run([str(ROOT / "new-project.cmd"), "notes-search"], cwd=self.root,
+                                  env=env, text=True, encoding="utf-8", errors="replace",
+                                  capture_output=True, check=False)
+
+        created = launch()
+        self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+        destination = parent / "notes-search"
+        self.assert_workspace(destination)
+        self.assertFalse((destination / "request.json").exists())
+        repeated = launch()
+        self.assertIn("already exists", repeated.stderr)
+        self.assertEqual(repeated.returncode, 1, repeated.stdout + repeated.stderr)
+
     def test_default_projects_dir_uses_env_or_myprojects(self):
         previous = os.environ.pop("REPO_EVALUATION_PROJECTS_DIR", None)
         try:
@@ -391,6 +414,26 @@ class KitTests(unittest.TestCase):
                 os.environ.pop("REPO_EVALUATION_PROJECTS_DIR", None)
             else:
                 os.environ["REPO_EVALUATION_PROJECTS_DIR"] = previous
+
+    def test_missing_git_leaves_new_and_copied_projects_untouched(self):
+        parent = self.root / "MyProjects"
+        copied = self.root / "copied-kit"
+        skill = copied / ".agents" / "skills" / "repo-evaluation"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").touch()
+        (copied / ".git").mkdir()
+        marker = copied / ".git" / "HEAD"
+        marker.write_text("original", encoding="utf-8")
+        with patch.object(kit.shutil, "which", return_value=None):
+            code, output = self.invoke("new-project", "alpha", "--parent", parent)
+            self.assertEqual(code, 1, output)
+            self.assertIn("git is required", output)
+            self.assertFalse(parent.exists())
+            code, output = self.invoke("new-project", "--output", copied, "--adopt", "--reset-git")
+            self.assertEqual(code, 1, output)
+            self.assertIn("git is required", output)
+            self.assertEqual(marker.read_text(encoding="utf-8"), "original")
+            self.assertFalse((copied / "workspace.json").exists())
 
     def test_adopt_workspace_replaces_kit_identity_and_optional_git(self):
         copied = self.root / "copied-kit"
@@ -431,10 +474,16 @@ class KitTests(unittest.TestCase):
         self.git(named, "init")
         marker = named / ".git" / "HEAD"
         self.assertTrue(marker.is_file())
+        for name in (".gitignore", "README.md", "AGENTS.md"):
+            (named / name).write_text("original", encoding="utf-8")
         code, output = self.invoke("new-project", "--output", named, "--adopt", "--reset-git")
         self.assertEqual(code, 1, output)
         self.assertIn("--force", output)
         self.assertTrue(marker.is_file())
+        for name in (".gitignore", "README.md", "AGENTS.md"):
+            self.assertEqual((named / name).read_text(encoding="utf-8"), "original")
+        self.assertFalse((named / "workspace.json").exists())
+        self.assertFalse((named / "evaluations").exists())
         code, output = self.invoke("new-project", "--output", named, "--adopt", "--reset-git", "--force")
         self.assertEqual(code, 0, output)
         empty = subprocess.run(["git", "rev-parse", "HEAD"], cwd=named, text=True, encoding="utf-8",
